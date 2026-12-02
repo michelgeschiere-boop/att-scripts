@@ -285,6 +285,8 @@
        [data-reveal-group-nested] op een kind: díe kinderen staffelen apart.
        Opties: data-stagger (ms, 100), data-distance (2em), data-start ('top 80%'),
        data-ignore="true" (overslaan) / "false" (parent van nested meenemen).
+       data-reveal-content op een nested groep: de kaarten zelf (rand/achtergrond) blijven
+       staan en alleen hun inhoud komt gestaffeld in beeld (data-content-stagger, ms, 80).
        Aanpassing t.o.v. Osmo: kinderen met display:contents (Webflow component-slots)
        worden doorgeprikt, zodat hun inhoud animeert. */
     safe('reveal', function () {
@@ -331,8 +333,23 @@
           if (nestedGroup) {
             var includeParent = child.getAttribute('data-ignore') !== 'true' && (
               child.getAttribute('data-ignore') === 'false' || nestedGroup.getAttribute('data-ignore') === 'false');
-            var nestedChildren = kids(nestedGroup).filter(function (el) { return el.getAttribute('data-ignore') !== 'true'; });
-            slots.push({ type: 'nested', parentEl: child, nestedEl: nestedGroup, includeParent: includeParent, nestedChildren: nestedChildren });
+            var notIgnored = function (el) { return el.getAttribute('data-ignore') !== 'true'; };
+            var nestedChildren = kids(nestedGroup).filter(notIgnored);
+            var nestedMs = parseFloat(nestedGroup.getAttribute('data-stagger'));
+            var nestedStaggerSec = isNaN(nestedMs) ? groupStaggerSec : nestedMs / 1000;
+            var targets = [];
+            if (nestedGroup.hasAttribute('data-reveal-content')) {
+              var innerMs = parseFloat(nestedGroup.getAttribute('data-content-stagger'));
+              var innerSec = isNaN(innerMs) ? 0.08 : innerMs / 1000;
+              nestedChildren.forEach(function (card, ci) {
+                kids(card).filter(notIgnored).forEach(function (el, j) {
+                  targets.push({ el: el, offset: ci * nestedStaggerSec + j * innerSec });
+                });
+              });
+            } else {
+              nestedChildren.forEach(function (el, i) { targets.push({ el: el, offset: i * nestedStaggerSec }); });
+            }
+            slots.push({ type: 'nested', parentEl: child, nestedEl: nestedGroup, includeParent: includeParent, targets: targets });
           } else {
             if (child.getAttribute('data-ignore') === 'true') return;
             slots.push({ type: 'item', el: child });
@@ -347,7 +364,7 @@
           } else {
             if (slot.includeParent) gsap.set(slot.parentEl, { y: groupDistance, autoAlpha: 0 });
             var nestedDistance = slot.nestedEl.getAttribute('data-distance') || groupDistance;
-            slot.nestedChildren.forEach(function (t) { gsap.set(t, { y: nestedDistance, autoAlpha: 0 }); });
+            slot.targets.forEach(function (t) { gsap.set(t.el, { y: nestedDistance, autoAlpha: 0 }); });
           }
         });
 
@@ -365,11 +382,9 @@
                   tl.to(slot.parentEl, { y: 0, autoAlpha: 1, duration: animDuration, ease: animEase,
                     onComplete: function () { gsap.set(slot.parentEl, { clearProps: 'all' }); } }, slotTime);
                 }
-                var nestedMs = parseFloat(slot.nestedEl.getAttribute('data-stagger'));
-                var nestedStaggerSec = isNaN(nestedMs) ? groupStaggerSec : nestedMs / 1000;
-                slot.nestedChildren.forEach(function (nestedChild, nestedIndex) {
-                  tl.to(nestedChild, { y: 0, autoAlpha: 1, duration: animDuration, ease: animEase,
-                    onComplete: function () { gsap.set(nestedChild, { clearProps: 'all' }); } }, slotTime + nestedIndex * nestedStaggerSec);
+                slot.targets.forEach(function (t) {
+                  tl.to(t.el, { y: 0, autoAlpha: 1, duration: animDuration, ease: animEase,
+                    onComplete: function () { gsap.set(t.el, { clearProps: 'all' }); } }, slotTime + t.offset);
                 });
               }
             });
