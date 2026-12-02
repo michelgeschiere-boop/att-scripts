@@ -66,17 +66,44 @@
       } else {
         (function raf(t) { lenis.raf(t); requestAnimationFrame(raf); })(0);
       }
-      $$('a[href^="#"]').forEach(function (a) {
-        var id = a.getAttribute('href');
-        if (id.length < 2) return;
+      // Ankers: ook "/#id" en "pagina#id" op dezelfde pagina. De eerste kop in de sectie komt
+      // net onder de navbar (navbar-onderkant + data-anchor-gap of 3em), niet tegen de bovenkant.
+      function anchorY(target) {
+        var nav = document.querySelector('.navbar_component, [data-nav], nav');
+        var navBottom = nav ? Math.max(0, nav.getBoundingClientRect().bottom) : 0;
+        var fs = parseFloat(getComputedStyle(document.body).fontSize) || 16;
+        var gap = parseFloat(target.getAttribute('data-anchor-gap')) || 3;
+        var head = target.querySelector('h1, h2, h3, [data-anchor-target]') || target;
+        // offsetTop-keten negeert transforms (reveal-animaties schuiven koppen tijdelijk omlaag)
+        var docTop = function (el) { var y = 0; while (el) { y += el.offsetTop; el = el.offsetParent; } return y; };
+        var headTop = docTop(head);
+        var secTop = docTop(target);
+        // nooit verder dan de sectie-bovenkant naar boven schuiven
+        return Math.max(secTop - navBottom, headTop - navBottom - gap * fs);
+      }
+      function goTo(hash, immediate) {
+        var target = hash && hash.length > 1 ? document.getElementById(decodeURIComponent(hash.slice(1))) : null;
+        if (!target) return false;
+        lenis.scrollTo(anchorY(target), { immediate: !!immediate, lerp: immediate ? undefined : 0.1 });
+        return true;
+      }
+      $$('a[href*="#"]').forEach(function (a) {
+        var url;
+        try { url = new URL(a.getAttribute('href'), location.href); } catch (err) { return; }
+        if (url.origin !== location.origin || url.pathname.replace(/\/$/, '') !== location.pathname.replace(/\/$/, '') || url.hash.length < 2) return;
         a.addEventListener('click', function (e) {
-          var target = document.getElementById(id.slice(1));
-          if (!target) return;
+          if (!goTo(url.hash)) return;
           e.preventDefault();
-          lenis.scrollTo(target, { offset: -96 });
-          history.replaceState(null, '', id);
+          e.stopPropagation(); // Webflow's eigen anker-scroll (gedelegeerd op document) niet laten overnemen
+          history.replaceState(null, '', url.hash);
         });
       });
+      // Binnenkomen met #id in de URL (vanaf een andere pagina): corrigeer na het laden
+      if (location.hash.length > 1) {
+        var fix = function () { goTo(location.hash, true); };
+        window.addEventListener('load', function () { fix(); setTimeout(fix, 300); });
+        if (document.fonts && document.fonts.ready) document.fonts.ready.then(fix);
+      }
     });
 
     /* 2. Navbar mobiel */
@@ -277,6 +304,67 @@
             onLeaveBack: function () { it.removeAttribute('data-status'); setCurrent(); }
           });
         });
+      });
+    });
+
+    /* 8b. Stacking cards 3D (naar Osmo Supply "Stacking Cards 3D")
+       [data-stack-item] op opeenvolgende secties: ze worden live in één wrapper [data-stack] gezet,
+       plakken (sticky) en de bedekte kaart [data-stack-card] kantelt naar achteren en dimt.
+       Aanpassing t.o.v. Osmo: kaarten hebben een eigen hoogte (inhoud), dus de sticky-top en de
+       kantel-timing worden per kaart berekend en met ScrollTrigger (scrub) aangestuurd.
+       Alleen desktop (>= 992px) en zonder reduced motion; op mobiel blijven het gewone secties. */
+    safe('stack', function () {
+      var items = $$('[data-stack-item]');
+      if (items.length < 2) return;
+      var groups = [];
+      items.forEach(function (el) {
+        var last = groups[groups.length - 1];
+        if (last && last[last.length - 1].nextElementSibling === el) last.push(el); else groups.push([el]);
+      });
+      var wraps = [];
+      groups.forEach(function (g) {
+        if (g.length < 2) return;
+        var wrap = document.createElement('div');
+        wrap.setAttribute('data-stack', '');
+        g[0].parentNode.insertBefore(wrap, g[0]);
+        g.forEach(function (el) { wrap.appendChild(el); });
+        wraps.push({ wrap: wrap, items: g });
+      });
+      if (!hasST || !wraps.length) return;
+
+      gsap.matchMedia().add('(min-width: 992px) and (prefers-reduced-motion: no-preference)', function () {
+        var undo = [];
+        wraps.forEach(function (w) {
+          var its = w.items;
+          function layout() {
+            var vh = window.innerHeight, gap = vh * 0.1;
+            its.forEach(function (el) {
+              el.style.position = 'sticky';
+              el.style.top = Math.min(gap, vh - el.offsetHeight - gap * 0.5) + 'px';
+            });
+          }
+          layout();
+          ScrollTrigger.addEventListener('refreshInit', layout);
+          its.forEach(function (el, i) {
+            if (i === its.length - 1) return;
+            var next = its[i + 1];
+            var card = el.querySelector('[data-stack-card]') || el.firstElementChild;
+            var fs = parseFloat(getComputedStyle(card).fontSize) || 16;
+            gsap.set(card, { transformOrigin: '50% 100%', transformPerspective: 60 * fs });
+            gsap.to(card, {
+              rotationX: 25, scale: 0.85, filter: 'brightness(0.45)', ease: 'none',
+              scrollTrigger: {
+                trigger: next, start: 'top bottom', scrub: true, invalidateOnRefresh: true,
+                end: function () { return 'top ' + (parseFloat(next.style.top) || 0) + 'px'; }
+              }
+            });
+          });
+          undo.push(function () {
+            ScrollTrigger.removeEventListener('refreshInit', layout);
+            its.forEach(function (el) { el.style.position = ''; el.style.top = ''; });
+          });
+        });
+        return function () { undo.forEach(function (f) { f(); }); };
       });
     });
 
