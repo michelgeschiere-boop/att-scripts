@@ -1,0 +1,236 @@
+/* ATT · Aviation Talent Training — site script
+   Laden in site footer (defer), na GSAP, ScrollTrigger en Lenis.
+   Elke module draait los in safe(): één fout legt de rest niet stil. */
+(function () {
+  'use strict';
+
+  var PREFIX = '[att]';
+  function safe(name, fn) {
+    try { fn(); } catch (e) { console.warn(PREFIX + ' ' + name + ':', e); }
+  }
+  var $ = function (s, r) { return (r || document).querySelector(s); };
+  var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+  var reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var hasGsap = typeof window.gsap !== 'undefined';
+  var hasST = hasGsap && typeof window.ScrollTrigger !== 'undefined';
+
+  // Toetsenbord: Enter/Spatie op role="button"/"tab" elementen
+  function onActivate(el, fn) {
+    el.addEventListener('click', fn);
+    el.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fn(e); }
+    });
+  }
+
+  function init() {
+    if (hasST) gsap.registerPlugin(ScrollTrigger);
+
+    /* 1. Lenis smooth scroll + ankerlinks */
+    safe('lenis', function () {
+      if (reduceMotion || typeof window.Lenis === 'undefined') return;
+      var lenis = new Lenis({ lerp: 0.12, wheelMultiplier: 1 });
+      window.attLenis = lenis;
+      if (hasST) {
+        lenis.on('scroll', ScrollTrigger.update);
+        gsap.ticker.add(function (t) { lenis.raf(t * 1000); });
+        gsap.ticker.lagSmoothing(0);
+      } else {
+        (function raf(t) { lenis.raf(t); requestAnimationFrame(raf); })(0);
+      }
+      $$('a[href^="#"]').forEach(function (a) {
+        var id = a.getAttribute('href');
+        if (id.length < 2) return;
+        a.addEventListener('click', function (e) {
+          var target = document.getElementById(id.slice(1));
+          if (!target) return;
+          e.preventDefault();
+          lenis.scrollTo(target, { offset: -96 });
+          history.replaceState(null, '', id);
+        });
+      });
+    });
+
+    /* 2. Navbar mobiel */
+    safe('nav', function () {
+      var toggle = $('[data-nav-toggle]');
+      if (!toggle) return;
+      var nav = toggle.closest('nav') || toggle.parentElement;
+      function set(open) {
+        if (open) nav.setAttribute('data-nav-open', ''); else nav.removeAttribute('data-nav-open');
+        toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+        toggle.setAttribute('aria-label', open ? 'Menu sluiten' : 'Menu openen');
+      }
+      toggle.addEventListener('click', function (e) {
+        e.preventDefault();
+        set(!nav.hasAttribute('data-nav-open'));
+      });
+      $$('.navbar_menu a', nav).forEach(function (a) { a.addEventListener('click', function () { set(false); }); });
+      document.addEventListener('keydown', function (e) { if (e.key === 'Escape') set(false); });
+    });
+
+    /* 3. Marquee: lijst klonen tot breed genoeg, oneindige loop */
+    safe('marquee', function () {
+      $$('[data-marquee]').forEach(function (root) {
+        var track = $('[data-marquee-track]', root);
+        var list = track && track.firstElementChild;
+        if (!track || !list || reduceMotion || !hasGsap) return;
+        var w = list.getBoundingClientRect().width;
+        if (!w) return;
+        var copies = Math.max(1, Math.ceil(root.offsetWidth / w));
+        for (var i = 0; i < copies; i++) {
+          var c = list.cloneNode(true);
+          c.setAttribute('aria-hidden', 'true');
+          track.appendChild(c);
+        }
+        var speed = parseFloat(root.getAttribute('data-marquee-speed')) || 40; // px per seconde
+        var tween = gsap.to(track, { x: -w, duration: w / speed, ease: 'none', repeat: -1 });
+        if (hasST) {
+          ScrollTrigger.create({
+            trigger: root, start: 'top bottom', end: 'bottom top',
+            onToggle: function (self) { self.isActive ? tween.play() : tween.pause(); }
+          });
+        }
+      });
+    });
+
+    /* 4. Pricing toggle 30/60/90 */
+    safe('pricing', function () {
+      $$('[data-pricing-root]').forEach(function (root) {
+        var opts = $$('[data-pricing-option]', root);
+        opts.forEach(function (opt) {
+          onActivate(opt, function () {
+            root.setAttribute('data-period', opt.getAttribute('data-pricing-option'));
+            opts.forEach(function (o) { o.setAttribute('aria-pressed', o === opt ? 'true' : 'false'); });
+          });
+        });
+      });
+    });
+
+    /* 5. Accordion (FAQ) */
+    safe('accordion', function () {
+      $$('[data-accordion-item]').forEach(function (item) {
+        var toggle = $('[data-accordion-toggle]', item);
+        if (!toggle) return;
+        onActivate(toggle, function () {
+          var open = !item.hasAttribute('data-open');
+          if (open) item.setAttribute('data-open', ''); else item.removeAttribute('data-open');
+          toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+          if (hasST) setTimeout(function () { ScrollTrigger.refresh(); }, 450);
+        });
+      });
+    });
+
+    /* 6. Platform-tabs */
+    safe('platform-tabs', function () {
+      var tabs = $$('[data-platform-tab]');
+      if (!tabs.length) return;
+      function select(tab, focus) {
+        tabs.forEach(function (t) {
+          var on = t === tab;
+          t.setAttribute('aria-selected', on ? 'true' : 'false');
+          t.setAttribute('tabindex', on ? '0' : '-1');
+        });
+        if (focus) tab.focus();
+      }
+      tabs.forEach(function (tab, i) {
+        onActivate(tab, function () { select(tab); });
+        tab.addEventListener('keydown', function (e) {
+          var n = null;
+          if (e.key === 'ArrowDown' || e.key === 'ArrowRight') n = tabs[(i + 1) % tabs.length];
+          if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') n = tabs[(i - 1 + tabs.length) % tabs.length];
+          if (n) { e.preventDefault(); select(n, true); }
+        });
+      });
+      select($('[data-platform-tab][aria-selected="true"]') || tabs[0]);
+    });
+
+    /* 7. Reviews-carousel: scroll-snap + bolletjes */
+    safe('carousel', function () {
+      $$('[data-carousel]').forEach(function (root) {
+        var track = $('[data-carousel-track]', root);
+        var dots = $('[data-carousel-dots]', root);
+        if (!track || !dots) return;
+        var cards = $$('.review-card', track);
+        if (!cards.length) cards = Array.prototype.slice.call(track.children);
+        function pages() {
+          var per = Math.max(1, Math.round(track.clientWidth / cards[0].getBoundingClientRect().width));
+          return Math.max(1, Math.ceil(cards.length / per));
+        }
+        function build() {
+          dots.innerHTML = '';
+          var n = pages();
+          dots.style.display = n > 1 ? '' : 'none';
+          for (var i = 0; i < n; i++) {
+            var b = document.createElement('button');
+            b.type = 'button';
+            b.setAttribute('aria-label', 'Ga naar reviews ' + (i + 1) + ' van ' + n);
+            (function (idx) {
+              b.addEventListener('click', function () {
+                track.scrollTo({ left: idx * track.clientWidth, behavior: reduceMotion ? 'auto' : 'smooth' });
+              });
+            })(i);
+            dots.appendChild(b);
+          }
+          update();
+        }
+        function update() {
+          var max = track.scrollWidth - track.clientWidth;
+          var n = dots.children.length;
+          var idx = max > 0 ? Math.round((track.scrollLeft / max) * (n - 1)) : 0;
+          Array.prototype.forEach.call(dots.children, function (b, i) {
+            b.setAttribute('aria-current', i === idx ? 'true' : 'false');
+          });
+        }
+        track.addEventListener('scroll', function () { requestAnimationFrame(update); }, { passive: true });
+        var rt; window.addEventListener('resize', function () { clearTimeout(rt); rt = setTimeout(build, 200); });
+        build();
+      });
+    });
+
+    /* 8. Step timeline (Osmo-patroon): lijn vult mee met scroll */
+    safe('step-timeline', function () {
+      if (!hasST) return;
+      $$('[data-step-timeline]').forEach(function (root) {
+        var items = $$('[data-step-timeline-item]', root);
+        var fill = $('[data-step-timeline-fill]', root);
+        if (!items.length) return;
+        if (fill) gsap.set(fill, { scaleY: 0, transformOrigin: 'top center' });
+        if (reduceMotion) {
+          if (fill) gsap.set(fill, { scaleY: 1 });
+          items.forEach(function (it) { it.setAttribute('data-status', 'active'); });
+          items[items.length - 1].setAttribute('data-current', '');
+          return;
+        }
+        if (fill) {
+          gsap.to(fill, {
+            scaleY: 1, ease: 'none',
+            scrollTrigger: { trigger: root, start: 'top 60%', end: 'bottom 60%', scrub: true }
+          });
+        }
+        function setCurrent() {
+          var cur = null;
+          items.forEach(function (it) { if (it.getAttribute('data-status') === 'active') cur = it; });
+          items.forEach(function (it) { if (it === cur) it.setAttribute('data-current', ''); else it.removeAttribute('data-current'); });
+        }
+        items.forEach(function (it) {
+          var marker = $('[data-step-timeline-marker]', it) || it;
+          ScrollTrigger.create({
+            trigger: marker, start: 'center 60%',
+            onEnter: function () { it.setAttribute('data-status', 'active'); setCurrent(); },
+            onLeaveBack: function () { it.removeAttribute('data-status'); setCurrent(); }
+          });
+        });
+      });
+    });
+
+    /* 9. Layout ververst na fonts/afbeeldingen */
+    safe('refresh', function () {
+      if (!hasST) return;
+      if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { ScrollTrigger.refresh(); });
+      window.addEventListener('load', function () { ScrollTrigger.refresh(); });
+    });
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();
