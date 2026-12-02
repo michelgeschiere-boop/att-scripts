@@ -350,7 +350,7 @@
             var next = its[i + 1];
             var card = el.querySelector('[data-stack-card]') || el.firstElementChild;
             var fs = parseFloat(getComputedStyle(card).fontSize) || 16;
-            gsap.set(card, { transformOrigin: '50% 100%', transformPerspective: 60 * fs });
+            gsap.set(card, { transformOrigin: '50% 100%', transformPerspective: 60 * fs, filter: 'blur(0px) contrast(1) brightness(1)' });
             gsap.to(card, {
               rotationX: 25, scale: 0.85, filter: 'blur(1.5px) contrast(0.6) brightness(1.2)', ease: 'none',
               scrollTrigger: {
