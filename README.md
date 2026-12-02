@@ -23,9 +23,10 @@ Elke module draait los in `safe()`; waarschuwingen hebben prefix `[att]`.
 | Navbar mobiel | `data-nav-toggle` → zet `data-nav-open` op de nav |
 | Marquee | `data-marquee`, `data-marquee-track`, optioneel `data-marquee-speed` (px/s) |
 | Prijsschakelaar 30/60/90 | `data-pricing-root` (+ `data-period`), `data-pricing-option`, `data-pricing-period` |
-| FAQ-accordion | `data-accordion-item`, `-toggle`, `-icon`, `-content`; open = `data-open` |
+| FAQ-accordion | `data-accordion` (groep, één tegelijk open; `data-accordion-multiple="true"` voor meerdere), `data-accordion-item`, `-toggle`, `-icon`, `-content`; open = `data-open` |
 | Platform-tabs | `data-platform-tab` (`aria-selected`) |
-| Reviews-carousel | `data-carousel`, `data-carousel-track`, `data-carousel-dots` |
+| Reviews-carousel | `data-carousel`, `data-carousel-track`, `data-carousel-dots`, `data-carousel-prev`, `data-carousel-next` |
+| Reveal on scroll (Osmo) | `data-reveal-group`, `data-reveal-group-nested`, `data-stagger`, `data-distance`, `data-start`, `data-ignore` |
 | Step timeline | `data-step-timeline`, `-line`, `-fill`, `-item`, `-marker`; status via `data-status` / `data-current` |
 
 De bijbehorende CSS staat in Webflow, in het component **[Global] Styles**.

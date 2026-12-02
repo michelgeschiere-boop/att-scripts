@@ -113,6 +113,16 @@
         if (!toggle) return;
         onActivate(toggle, function () {
           var open = !item.hasAttribute('data-open');
+          // Eén tegelijk open: de andere items in dezelfde [data-accordion] sluiten
+          var group = item.closest('[data-accordion]');
+          if (open && group && group.getAttribute('data-accordion-multiple') !== 'true') {
+            $$('[data-accordion-item][data-open]', group).forEach(function (other) {
+              if (other === item) return;
+              other.removeAttribute('data-open');
+              var t = $('[data-accordion-toggle]', other);
+              if (t) t.setAttribute('aria-expanded', 'false');
+            });
+          }
           if (open) item.setAttribute('data-open', ''); else item.removeAttribute('data-open');
           toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
           if (hasST) setTimeout(function () { ScrollTrigger.refresh(); }, 450);
@@ -181,9 +191,27 @@
             b.setAttribute('aria-current', i === idx ? 'true' : 'false');
           });
         }
-        track.addEventListener('scroll', function () { requestAnimationFrame(update); }, { passive: true });
-        var rt; window.addEventListener('resize', function () { clearTimeout(rt); rt = setTimeout(build, 200); });
+        // Pijltjes: één pagina (zichtbare breedte) terug/vooruit
+        var prev = $('[data-carousel-prev]', root);
+        var next = $('[data-carousel-next]', root);
+        function go(dir) {
+          track.scrollBy({ left: dir * track.clientWidth, behavior: reduceMotion ? 'auto' : 'smooth' });
+        }
+        function updateArrows() {
+          var max = track.scrollWidth - track.clientWidth - 2;
+          if (prev) prev.setAttribute('aria-disabled', track.scrollLeft <= 2 ? 'true' : 'false');
+          if (next) next.setAttribute('aria-disabled', track.scrollLeft >= max ? 'true' : 'false');
+        }
+        [[prev, -1], [next, 1]].forEach(function (pair) {
+          var el = pair[0];
+          if (!el) return;
+          if (el.tagName !== 'BUTTON') { el.setAttribute('role', 'button'); el.setAttribute('tabindex', '0'); }
+          onActivate(el, function (e) { if (e) e.preventDefault(); go(pair[1]); });
+        });
+        track.addEventListener('scroll', function () { requestAnimationFrame(function () { update(); updateArrows(); }); }, { passive: true });
+        var rt; window.addEventListener('resize', function () { clearTimeout(rt); rt = setTimeout(function () { build(); updateArrows(); }, 200); });
         build();
+        updateArrows();
       });
     });
 
@@ -223,12 +251,114 @@
       });
     });
 
-    /* 9. Layout ververst na fonts/afbeeldingen */
+    /* 9. Elements Reveal on Scroll (Osmo Supply)
+       [data-reveal-group] op een wrapper: directe kinderen komen gestaffeld in beeld.
+       [data-reveal-group-nested] op een kind: díe kinderen staffelen apart.
+       Opties: data-stagger (ms, 100), data-distance (2em), data-start ('top 80%'),
+       data-ignore="true" (overslaan) / "false" (parent van nested meenemen).
+       Aanpassing t.o.v. Osmo: kinderen met display:contents (Webflow component-slots)
+       worden doorgeprikt, zodat hun inhoud animeert. */
+    safe('reveal', function () {
+      var html = document.documentElement;
+      function done() { html.classList.remove('att-reveal'); }
+      if (!hasST) { done(); return; }
+
+      function kids(el) {
+        var out = [];
+        Array.prototype.forEach.call(el.children, function (c) {
+          if (c.nodeType !== 1) return;
+          if (getComputedStyle(c).display === 'contents') out = out.concat(kids(c));
+          else out.push(c);
+        });
+        return out;
+      }
+
+      $$('[data-reveal-group]').forEach(function (groupEl) {
+        var groupStaggerSec = (parseFloat(groupEl.getAttribute('data-stagger')) || 100) / 1000;
+        var groupDistance = groupEl.getAttribute('data-distance') || '2em';
+        var triggerStart = groupEl.getAttribute('data-start') || 'top 80%';
+        var animDuration = 0.8;
+        var animEase = 'power4.inOut';
+
+        if (reduceMotion) { gsap.set(groupEl, { clearProps: 'all', y: 0, autoAlpha: 1 }); return; }
+
+        var directChildren = kids(groupEl);
+
+        if (!directChildren.length) {
+          gsap.set(groupEl, { y: groupDistance, autoAlpha: 0 });
+          ScrollTrigger.create({
+            trigger: groupEl, start: triggerStart, once: true,
+            onEnter: function () {
+              gsap.to(groupEl, { y: 0, autoAlpha: 1, duration: animDuration, ease: animEase,
+                onComplete: function () { gsap.set(groupEl, { clearProps: 'all' }); } });
+            }
+          });
+          return;
+        }
+
+        var slots = [];
+        directChildren.forEach(function (child) {
+          var nestedGroup = child.matches('[data-reveal-group-nested]') ? child : child.querySelector(':scope [data-reveal-group-nested]');
+          if (nestedGroup) {
+            var includeParent = child.getAttribute('data-ignore') !== 'true' && (
+              child.getAttribute('data-ignore') === 'false' || nestedGroup.getAttribute('data-ignore') === 'false');
+            var nestedChildren = kids(nestedGroup).filter(function (el) { return el.getAttribute('data-ignore') !== 'true'; });
+            slots.push({ type: 'nested', parentEl: child, nestedEl: nestedGroup, includeParent: includeParent, nestedChildren: nestedChildren });
+          } else {
+            if (child.getAttribute('data-ignore') === 'true') return;
+            slots.push({ type: 'item', el: child });
+          }
+        });
+
+        slots.forEach(function (slot) {
+          if (slot.type === 'item') {
+            var isNestedSelf = slot.el.matches('[data-reveal-group-nested]');
+            var distance = isNestedSelf ? groupDistance : slot.el.getAttribute('data-distance') || groupDistance;
+            gsap.set(slot.el, { y: distance, autoAlpha: 0 });
+          } else {
+            if (slot.includeParent) gsap.set(slot.parentEl, { y: groupDistance, autoAlpha: 0 });
+            var nestedDistance = slot.nestedEl.getAttribute('data-distance') || groupDistance;
+            slot.nestedChildren.forEach(function (t) { gsap.set(t, { y: nestedDistance, autoAlpha: 0 }); });
+          }
+        });
+
+        ScrollTrigger.create({
+          trigger: groupEl, start: triggerStart, once: true,
+          onEnter: function () {
+            var tl = gsap.timeline();
+            slots.forEach(function (slot, slotIndex) {
+              var slotTime = slotIndex * groupStaggerSec;
+              if (slot.type === 'item') {
+                tl.to(slot.el, { y: 0, autoAlpha: 1, duration: animDuration, ease: animEase,
+                  onComplete: function () { gsap.set(slot.el, { clearProps: 'all' }); } }, slotTime);
+              } else {
+                if (slot.includeParent) {
+                  tl.to(slot.parentEl, { y: 0, autoAlpha: 1, duration: animDuration, ease: animEase,
+                    onComplete: function () { gsap.set(slot.parentEl, { clearProps: 'all' }); } }, slotTime);
+                }
+                var nestedMs = parseFloat(slot.nestedEl.getAttribute('data-stagger'));
+                var nestedStaggerSec = isNaN(nestedMs) ? groupStaggerSec : nestedMs / 1000;
+                slot.nestedChildren.forEach(function (nestedChild, nestedIndex) {
+                  tl.to(nestedChild, { y: 0, autoAlpha: 1, duration: animDuration, ease: animEase,
+                    onComplete: function () { gsap.set(nestedChild, { clearProps: 'all' }); } }, slotTime + nestedIndex * nestedStaggerSec);
+                });
+              }
+            });
+          }
+        });
+      });
+      done();
+    });
+
+    /* 10. Layout ververst na fonts/afbeeldingen */
     safe('refresh', function () {
       if (!hasST) return;
       if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { ScrollTrigger.refresh(); });
       window.addEventListener('load', function () { ScrollTrigger.refresh(); });
     });
+
+    // Vangnet: reveal-verberging altijd opheffen, ook als een module faalde
+    document.documentElement.classList.remove('att-reveal');
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
