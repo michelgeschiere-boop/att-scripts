@@ -8,7 +8,7 @@ Scripts voor [aviationtalenttraining.nl](https://aviation-talent-training-bf5388
 <script defer src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/ScrollTrigger.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/lenis@1.3.4/dist/lenis.min.js"></script>
-<script defer src="https://cdn.jsdelivr.net/gh/michelgeschiere-boop/att-scripts@b771655/att-v1.js"></script>
+<script defer src="https://cdn.jsdelivr.net/gh/michelgeschiere-boop/att-scripts@97ff92f/att-v1.js"></script>
 ```
 
 Nieuwe versie = nieuwe commit; zet de korte commit-hash in de footer-URL (geen `@main`, dan cachet jsDelivr tot 12 uur).
