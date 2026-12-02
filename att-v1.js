@@ -352,7 +352,7 @@
             var fs = parseFloat(getComputedStyle(card).fontSize) || 16;
             gsap.set(card, { transformOrigin: '50% 100%', transformPerspective: 60 * fs });
             gsap.to(card, {
-              rotationX: 25, scale: 0.85, opacity: 0.35, filter: 'blur(2px)', ease: 'none',
+              rotationX: 25, scale: 0.85, filter: 'blur(1.5px) contrast(0.6) brightness(1.2)', ease: 'none',
               scrollTrigger: {
                 trigger: next, start: 'top bottom', scrub: true, invalidateOnRefresh: true,
                 end: function () { return 'top ' + (parseFloat(next.style.top) || 0) + 'px'; }
@@ -533,7 +533,6 @@
           el = document.createElement('iframe');
           el.src = v.src;
           el.allow = 'autoplay; fullscreen; picture-in-picture; encrypted-media';
-          el.allowFullscreen = true;
           el.title = title || 'Video';
         }
         stage.appendChild(el);
