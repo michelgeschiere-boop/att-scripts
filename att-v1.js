@@ -25,6 +25,35 @@
   function init() {
     if (hasST) gsap.registerPlugin(ScrollTrigger);
 
+    /* 0. Inhoudsopgave blogartikel: [data-toc-list] gevuld uit de H2's in [data-toc-source].
+       Draait vóór Lenis, zodat de ankerlinks meteen smooth scrollen. Geen H2's = kaart weg. */
+    safe('toc', function () {
+      var list = document.querySelector('[data-toc-list]');
+      var source = document.querySelector('[data-toc-source]');
+      if (!list) return;
+      var card = list.closest('[data-toc]') || list;
+      var heads = source ? $$('h2', source) : [];
+      if (!heads.length) { card.style.display = 'none'; return; }
+      var tpl = list.querySelector('a');
+      var used = {};
+      list.innerHTML = '';
+      heads.forEach(function (h, i) {
+        var base = (h.textContent || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+          .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'sectie';
+        var id = h.id || base;
+        while (used[id] || (!h.id && document.getElementById(id))) id = base + '-' + (i + 1);
+        used[id] = true;
+        h.id = id;
+        var a = tpl ? tpl.cloneNode(true) : document.createElement('a');
+        a.setAttribute('href', '#' + id);
+        var num = a.querySelector('.toc-card_number');
+        var txt = a.querySelector('.toc-card_text');
+        if (num) num.textContent = (i < 9 ? '0' : '') + (i + 1);
+        if (txt) txt.textContent = h.textContent; else a.textContent = h.textContent;
+        list.appendChild(a);
+      });
+    });
+
     /* 1. Lenis smooth scroll + ankerlinks */
     safe('lenis', function () {
       if (reduceMotion || typeof window.Lenis === 'undefined') return;
