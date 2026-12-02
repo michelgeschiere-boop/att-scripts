@@ -352,7 +352,7 @@
             var fs = parseFloat(getComputedStyle(card).fontSize) || 16;
             gsap.set(card, { transformOrigin: '50% 100%', transformPerspective: 60 * fs });
             gsap.to(card, {
-              rotationX: 25, scale: 0.85, filter: 'brightness(0.45)', ease: 'none',
+              rotationX: 25, scale: 0.85, opacity: 0.35, filter: 'blur(2px)', ease: 'none',
               scrollTrigger: {
                 trigger: next, start: 'top bottom', scrub: true, invalidateOnRefresh: true,
                 end: function () { return 'top ' + (parseFloat(next.style.top) || 0) + 'px'; }
@@ -480,6 +480,88 @@
         });
       });
       done();
+    });
+
+    /* 9b. Video-popup: [data-video-popup] of .platform_play met een YouTube-, Vimeo-, Bunny- of
+       eigen video-URL (mp4/webm/mov) in de link opent een lightbox. Andere URL's = gewone link. */
+    safe('video-popup', function () {
+      var triggers = $$('[data-video-popup], .platform_play');
+      if (!triggers.length) return;
+      function embed(url) {
+        var u; try { u = new URL(url, location.href); } catch (e) { return null; }
+        var h = u.hostname.replace(/^www\.|^m\./, ''), m;
+        if (h === 'youtu.be') m = u.pathname.slice(1);
+        else if (/youtube(-nocookie)?\.com$/.test(h)) m = u.searchParams.get('v') || (u.pathname.match(/\/(embed|shorts|live)\/([^/?]+)/) || [])[2];
+        if (m) return { type: 'iframe', src: 'https://www.youtube-nocookie.com/embed/' + m + '?autoplay=1&rel=0&playsinline=1' + (u.searchParams.get('t') ? '&start=' + parseInt(u.searchParams.get('t'), 10) : '') };
+        if (/vimeo\.com$/.test(h)) {
+          var v = u.pathname.match(/(?:video\/)?(\d+)(?:\/([0-9a-f]+))?/);
+          if (v) return { type: 'iframe', src: 'https://player.vimeo.com/video/' + v[1] + '?autoplay=1' + ((v[2] || u.searchParams.get('h')) ? '&h=' + (v[2] || u.searchParams.get('h')) : '') };
+        }
+        if (/mediadelivery\.net$/.test(h)) {
+          var b = u.pathname.replace('/play/', '/embed/');
+          return { type: 'iframe', src: 'https://iframe.mediadelivery.net' + b + '?autoplay=true&preload=true' };
+        }
+        if (/\.(mp4|webm|mov|m4v)$/i.test(u.pathname)) return { type: 'video', src: u.href };
+        return null;
+      }
+      var box, stage, lastFocus;
+      function build() {
+        box = document.createElement('div');
+        box.className = 'video-popup';
+        box.setAttribute('role', 'dialog');
+        box.setAttribute('aria-modal', 'true');
+        box.setAttribute('aria-label', 'Video');
+        box.innerHTML = '<div class="video-popup_backdrop" data-video-close></div><div class="video-popup_inner"><button type="button" class="video-popup_close" data-video-close aria-label="Sluiten"><svg viewBox="0 0 24 24" width="100%" height="100%" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button><div class="video-popup_stage"></div></div>';
+        document.body.appendChild(box);
+        stage = box.querySelector('.video-popup_stage');
+        box.addEventListener('click', function (e) { if (e.target.closest('[data-video-close]')) close(); });
+        document.addEventListener('keydown', function (e) {
+          if (!box.classList.contains('is-open')) return;
+          if (e.key === 'Escape') close();
+          if (e.key === 'Tab') { e.preventDefault(); box.querySelector('.video-popup_close').focus(); }
+        });
+      }
+      function open(v, title) {
+        if (!box) build();
+        lastFocus = document.activeElement;
+        stage.innerHTML = '';
+        var el;
+        if (v.type === 'video') {
+          el = document.createElement('video');
+          el.src = v.src; el.controls = true; el.autoplay = true; el.playsInline = true;
+        } else {
+          el = document.createElement('iframe');
+          el.src = v.src;
+          el.allow = 'autoplay; fullscreen; picture-in-picture; encrypted-media';
+          el.allowFullscreen = true;
+          el.title = title || 'Video';
+        }
+        stage.appendChild(el);
+        box.classList.add('is-open');
+        document.documentElement.classList.add('is-video-open');
+        if (window.attLenis) window.attLenis.stop();
+        box.querySelector('.video-popup_close').focus();
+      }
+      function close() {
+        box.classList.remove('is-open');
+        document.documentElement.classList.remove('is-video-open');
+        stage.innerHTML = '';
+        if (window.attLenis) window.attLenis.start();
+        if (lastFocus && lastFocus.focus) lastFocus.focus();
+      }
+      triggers.forEach(function (t) {
+        var url = t.getAttribute('data-video-popup') || t.getAttribute('href') || '';
+        var v = embed(url);
+        if (!v) {
+          if (!url || url === '#') t.addEventListener('click', function (e) { e.preventDefault(); });
+          return;
+        }
+        t.setAttribute('aria-haspopup', 'dialog');
+        t.addEventListener('click', function (e) {
+          e.preventDefault(); e.stopPropagation();
+          open(v, (t.textContent || '').trim());
+        });
+      });
     });
 
     /* 10. Layout ververst na fonts/afbeeldingen */
